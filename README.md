@@ -161,6 +161,13 @@ The device reads Home Assistant through the REST API with a long-lived access to
 
 There is no "n/a" for the power.
 
+**Svitlo.live schedule.** The next power off and on come from the "next power off" and "next power on" entities of the settings page. For `sensor.<name>_next_power_off` the device also reads two entities of the Svitlo.live integration:
+
+- `calendar.<name>`: the queue (attribute `queue`, the card shows "queue 1.1" in place of the label of the settings) and whether there is a schedule for today;
+- `binary_sensor.<name>_emergency_outages`: emergency outages. Then there are no schedules, and the card shows "Schedule: emergency outages".
+
+An empty schedule without emergency outages: "Schedule: none". "No outages" only when there is a schedule without outages in it.
+
 **Grid power** comes from the first source that knows it ("Grid power" section of the settings page):
 
 1. A Home Assistant entity with the state `on/off`.

@@ -81,6 +81,9 @@ typedef struct {
     char unit[16];
     time_t changed;
     time_t reported;
+    char queue[16];         // the attributes of the Svitlo.live calendar, "" for the other entities
+    char now_status[16];
+    int halves;             // the items of today_48half
 } entity_state_t;
 
 typedef struct {
@@ -125,6 +128,7 @@ static char s_ping_host[64];         // a device without backup power: it answer
 static int s_ping_dtek = -1;        // 1 = it answers, 0 = no answer, -1 = not known
 static time_t s_ping_at;            // time of s_ping_dtek
 static entity_list_t s_temp, s_hum, s_aqi, s_volt, s_ups, s_drone, s_missile, s_off, s_on, s_dtek;
+static entity_list_t s_sched, s_emerg;  // the calendar and the emergency outages of Svitlo.live, from s_off
 static char *s_template;
 static body_t s_body;
 
@@ -201,8 +205,9 @@ static void append_ids(char *buf, size_t cap, const entity_list_t *list, bool *f
     }
 }
 
-// The template gives a JSON list: [[entity_id, state, last_changed, last_reported, unit], ...].
-// expand() skips an entity that does not exist.
+// The template gives a JSON list: [[entity_id, state, last_changed, last_reported, unit, queue, now_status,
+// halves], ...]. The last three are attributes of the Svitlo.live calendar. expand() skips an entity that
+// does not exist.
 static char *make_template(void)
 {
     char *t = calloc(1, TEMPLATE_CAP);
@@ -212,7 +217,7 @@ static char *make_template(void)
     append(t, TEMPLATE_CAP, "{%- set ns = namespace(o=[]) -%}{%- for s in expand([");
     bool first = true;
     const entity_list_t *lists[] = { &s_temp, &s_hum, &s_aqi, &s_volt, &s_ups, &s_drone, &s_missile,
-                                     &s_off, &s_on, &s_dtek };
+                                     &s_off, &s_on, &s_dtek, &s_sched, &s_emerg };
     for (size_t i = 0; i < sizeof(lists) / sizeof(lists[0]); i++) {
         append_ids(t, TEMPLATE_CAP, lists[i], &first);
     }
@@ -220,7 +225,10 @@ static char *make_template(void)
            "]) -%}{%- set ns.o = ns.o + [[s.entity_id, s.state, "
            "as_timestamp(s.last_changed, 0) | int, "
            "as_timestamp(s.last_reported | default(s.last_updated), 0) | int, "
-           "s.attributes.unit_of_measurement | default('')]] -%}"
+           "s.attributes.unit_of_measurement | default(''), "
+           "s.attributes.queue | default('', true) | string, "
+           "s.attributes.now_status | default('', true) | string, "
+           "s.attributes.today_48half | default([], true) | count]] -%}"
            "{%- endfor -%}{{ ns.o | tojson }}");
     return t;
 }
@@ -314,8 +322,14 @@ static bool find_state(cJSON *root, const char *id, entity_state_t *out)
         const cJSON *ch = cJSON_GetArrayItem(item, 2);
         const cJSON *rp = cJSON_GetArrayItem(item, 3);
         const cJSON *un = cJSON_GetArrayItem(item, 4);
+        const cJSON *qu = cJSON_GetArrayItem(item, 5);
+        const cJSON *ns = cJSON_GetArrayItem(item, 6);
+        const cJSON *hv = cJSON_GetArrayItem(item, 7);
         strlcpy(out->state, cJSON_IsString(st) ? st->valuestring : "", sizeof(out->state));
         strlcpy(out->unit, cJSON_IsString(un) ? un->valuestring : "", sizeof(out->unit));
+        strlcpy(out->queue, cJSON_IsString(qu) ? qu->valuestring : "", sizeof(out->queue));
+        strlcpy(out->now_status, cJSON_IsString(ns) ? ns->valuestring : "", sizeof(out->now_status));
+        out->halves = cJSON_IsNumber(hv) ? (int)hv->valuedouble : 0;
         out->changed = cJSON_IsNumber(ch) ? (time_t)ch->valuedouble : 0;
         out->reported = cJSON_IsNumber(rp) ? (time_t)rp->valuedouble : out->changed;
         return true;
@@ -550,6 +564,43 @@ static void compute(cJSON *root, time_t now, ha_data_t *d)
     d->next_off = future_time(root, &s_off, now, &known);
     d->next_on = future_time(root, &s_on, now, &known);
     d->schedule_known = known;
+
+    // Svitlo.live: without slots for today the calendar has "nosched" or "unknown" and an empty today_48half.
+    // During emergency outages the source gives no schedules. See PowerTexts of trmnl-server.
+    d->has_schedule = -1;
+    d->queue[0] = '\0';
+    if (s_sched.count > 0 && find_state(root, s_sched.id[0], &st)) {
+        d->has_schedule = strcmp(st.now_status, "on") == 0 || strcmp(st.now_status, "off") == 0 || st.halves > 0;
+        strlcpy(d->queue, st.queue, sizeof(d->queue));
+    }
+    d->emergency = false;
+    if (s_emerg.count > 0 && find_state(root, s_emerg.id[0], &st)) {
+        d->emergency = on_off(st.state) == 1;
+        if (!d->queue[0]) {
+            strlcpy(d->queue, st.queue, sizeof(d->queue));
+        }
+    }
+}
+
+// The entities of Svitlo.live with the name of the next power off: "sensor.<name>_next_power_off" gives
+// "calendar.<name>" and "binary_sensor.<name>_emergency_outages". Another name gives no entities.
+static void svitlo_entities(const entity_list_t *off)
+{
+    static const char prefix[] = "sensor.", suffix[] = "_next_power_off";
+    s_sched.count = s_emerg.count = 0;
+    if (off->count == 0) {
+        return;
+    }
+    const char *id = off->id[0];
+    const size_t len = strlen(id), pl = sizeof(prefix) - 1, sl = sizeof(suffix) - 1;
+    if (len <= pl + sl || strncmp(id, prefix, pl) != 0 || strcmp(id + len - sl, suffix) != 0) {
+        return;
+    }
+    char name[ENTITY_LEN];
+    snprintf(name, sizeof(name), "%.*s", (int)(len - pl - sl), id + pl);
+    snprintf(s_sched.id[0], ENTITY_LEN, "calendar.%.*s", (int)(ENTITY_LEN - 10), name);
+    snprintf(s_emerg.id[0], ENTITY_LEN, "binary_sensor.%.*s_emergency_outages", (int)(ENTITY_LEN - 40), name);
+    s_sched.count = s_emerg.count = 1;
 }
 
 /* Home Assistant */
@@ -1537,6 +1588,7 @@ void hadata_start(const settings_t *settings, hadata_change_cb_t on_change)
     parse_list(settings->e_off, &s_off);
     parse_list(settings->e_on, &s_on);
     parse_list(settings->e_dtek, &s_dtek);
+    svitlo_entities(&s_off);
 
     const entity_list_t *with_history[] = { &s_temp, &s_hum, &s_aqi };
     for (int l = 0; l < 3; l++) {

@@ -48,6 +48,9 @@
   "power.on_schedule": "За графіком світло є",
   "power.schedule": "Графік",
   "power.no_outages": "без вимкнень",
+  "power.no_schedule": "немає",
+  "power.emergency": "аварійні відключення",
+  "power.queue": "черга %s",
   "power.volts": "%.0f В",
 
   "forecast.tomorrow": "завтра%s · %s",

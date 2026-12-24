@@ -284,6 +284,13 @@ static void power_view(const ha_data_t *h, time_t now, power_view_t *v)
         // The schedule has power now, but there is no power: an outage out of the schedule.
         strlcpy(v->label, tr(T_POWER_ON_SCHEDULE), sizeof(v->label));
         until(v->value, sizeof(v->value), off, now);
+    } else if (h->emergency) {
+        // Svitlo.live has no schedule during emergency outages.
+        strlcpy(v->label, tr(T_POWER_SCHEDULE), sizeof(v->label));
+        strlcpy(v->value, tr(T_POWER_EMERGENCY), sizeof(v->value));
+    } else if (h->has_schedule == 0) {
+        strlcpy(v->label, tr(T_POWER_SCHEDULE), sizeof(v->label));
+        strlcpy(v->value, tr(T_POWER_NO_SCHEDULE), sizeof(v->value));
     } else if (h->schedule_known) {
         strlcpy(v->label, tr(T_POWER_SCHEDULE), sizeof(v->label));
         strlcpy(v->value, tr(T_POWER_NO_OUTAGES), sizeof(v->value));
@@ -426,6 +433,7 @@ static void power_input(const ui_state_t *s, ha_data_t *out)
     }
     memset(out, 0, sizeof(*out));
     out->flat_powered = -1;
+    out->has_schedule = -1;
     out->dtek = s->ha ? s->ha->dtek : -1;
 }
 
@@ -698,7 +706,11 @@ static void draw_power_card(const ui_state_t *s, const ha_data_t *h, int x, int 
     card(x, y, w, bh);
     bolt((float)left, (float)y + 7, 10, 16, GFX_BLACK);
     gfx_text(&roboto_b15, left + 14, y + 20, GFX_ALIGN_LEFT, GFX_BLACK, tr(T_POWER_TITLE));
-    if (s->power_queue && s->power_queue[0]) {
+    // The queue of Svitlo.live, else the label of the settings.
+    if (h && h->queue[0]) {
+        snprintf(buf, sizeof(buf), tr(T_POWER_QUEUE), h->queue);
+        gfx_text(&roboto_r13, right, y + 20, GFX_ALIGN_RIGHT, GFX_BLACK, buf);
+    } else if (s->power_queue && s->power_queue[0]) {
         gfx_text(&roboto_r13, right, y + 20, GFX_ALIGN_RIGHT, GFX_BLACK, s->power_queue);
     }
 

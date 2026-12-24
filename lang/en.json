@@ -48,6 +48,9 @@
   "power.on_schedule": "Schedule: power on",
   "power.schedule": "Schedule",
   "power.no_outages": "no outages",
+  "power.no_schedule": "none",
+  "power.emergency": "emergency outages",
+  "power.queue": "queue %s",
   "power.volts": "%.0f V",
 
   "forecast.tomorrow": "tomorrow%s · %s",

@@ -60,6 +60,10 @@ typedef struct {
     time_t next_off;            // 0 = not known or in the past
     time_t next_on;
     bool schedule_known;        // the schedule entities answered
+    // The calendar of Svitlo.live ("calendar.<name>" for e_off "sensor.<name>_next_power_off").
+    int has_schedule;           // 1 = a schedule for today, 0 = an empty schedule, -1 = not known (no calendar)
+    bool emergency;             // emergency outages ("binary_sensor.<name>_emergency_outages"): no schedules
+    char queue[16];             // the queue of Svitlo.live, for example "1.1", "" = not known
 
     // Without an outdoor temperature (or humidity) of Home Assistant: the current weather of meteo.gov.ua.
     bool outdoor_meteo;         // temperature or humidity come from meteo.gov.ua
