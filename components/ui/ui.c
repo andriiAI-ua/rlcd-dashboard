@@ -706,13 +706,6 @@ static void draw_power_card(const ui_state_t *s, const ha_data_t *h, int x, int 
     card(x, y, w, bh);
     bolt((float)left, (float)y + 7, 10, 16, GFX_BLACK);
     gfx_text(&roboto_b15, left + 14, y + 20, GFX_ALIGN_LEFT, GFX_BLACK, tr(T_POWER_TITLE));
-    // The queue of Svitlo.live, else the label of the settings.
-    if (h && h->queue[0]) {
-        snprintf(buf, sizeof(buf), tr(T_POWER_QUEUE), h->queue);
-        gfx_text(&roboto_r13, right, y + 20, GFX_ALIGN_RIGHT, GFX_BLACK, buf);
-    } else if (s->power_queue && s->power_queue[0]) {
-        gfx_text(&roboto_r13, right, y + 20, GFX_ALIGN_RIGHT, GFX_BLACK, s->power_queue);
-    }
 
     ha_data_t d;
     power_view_t v = { 0 };
@@ -731,6 +724,15 @@ static void draw_power_card(const ui_state_t *s, const ha_data_t *h, int x, int 
     }
     gfx_text(font, left, y + 41, GFX_ALIGN_LEFT, GFX_BLACK, v.source);
 
+    // The queue belongs to the schedule: put it on its own line above the next change. The two texts do not
+    // fit on one line ("Вимкнення завтра" and "черга 1.1").
+    // The queue of Svitlo.live, else the label of the settings.
+    if (h && h->queue[0]) {
+        snprintf(buf, sizeof(buf), tr(T_POWER_QUEUE), h->queue);
+        gfx_text(&roboto_r13, left, y + 63, GFX_ALIGN_LEFT, GFX_BLACK, buf);
+    } else if (s->power_queue && s->power_queue[0]) {
+        gfx_text(&roboto_r13, left, y + 63, GFX_ALIGN_LEFT, GFX_BLACK, s->power_queue);
+    }
     gfx_text(&roboto_r13, left, y + 78, GFX_ALIGN_LEFT, GFX_BLACK, v.label);
     gfx_text(fit_bold(v.value, right - left), left, y + 105, GFX_ALIGN_LEFT, GFX_BLACK, v.value);
 }
